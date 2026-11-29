@@ -8,8 +8,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from scripts.bekukan_data import bekukan_data  # noqa: E402
-from src.inti_skripsi.data import TEST_CUTOFF_UTC, baca_fitur, siapkan_data  # noqa: E402
+from scripts.freeze_data import bekukan_data  # noqa: E402
+from src.thesis.data import TEST_CUTOFF_UTC, baca_fitur, siapkan_data  # noqa: E402
 
 
 class RawCandleTests(unittest.TestCase):

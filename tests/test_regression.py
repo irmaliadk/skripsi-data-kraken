@@ -17,10 +17,10 @@ sys.path.insert(0, str(ROOT / "archive" / "scripts"))
 import thesis_protocol as old  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "scripts"))
-from src.inti_skripsi.data import siapkan_data  # noqa: E402
-from src.inti_skripsi.evaluasi import cocokkan_alarm  # noqa: E402
-from src.inti_skripsi.injeksi import audit_injeksi, buat_aliran  # noqa: E402
-from src.inti_skripsi.protokol import (  # noqa: E402
+from src.thesis.data import siapkan_data  # noqa: E402
+from src.thesis.evaluation import SELECTION_RULE, cocokkan_alarm  # noqa: E402
+from src.thesis.injection import audit_injeksi, buat_aliran  # noqa: E402
+from src.thesis.protocol import (  # noqa: E402
     daftar_konfigurasi,
     pilih_titik_injeksi,
     jalankan_detektor,
@@ -53,7 +53,7 @@ class RegressionTests(unittest.TestCase):
         cls.data = Path(cls.folder.name) / "btc_15m.csv"
         shutil.copyfile(ROOT / "data" / "raw" / "btc_15m_study_20261111.csv", cls.data)
         cls.old_parts = old.prepare(cls.data)
-        with patch.multiple("src.inti_skripsi.data", **BATAS_LAMA):
+        with patch.multiple("src.thesis.data", **BATAS_LAMA):
             cls.new_parts = siapkan_data(cls.data)
 
     @classmethod
@@ -65,7 +65,10 @@ class RegressionTests(unittest.TestCase):
         """Fitur, pembagian, kandidat, dan titik injeksi harus identik."""
         self.assertEqual(self.old_parts, self.new_parts)
         sebelumnya = [
-            c[:4] for c in daftar_konfigurasi() if len(c) == 4 or c[4] == "lima_persen"
+            c[:4]
+            for c in daftar_konfigurasi()
+            if (c[0] == "KSWIN" and c[1] != 120)
+            or (c[0] == "PCA-CD" and c[1] != 40 and c[4] == "lima_persen")
         ]
         self.assertEqual(list(old.configurations()), sebelumnya)
         self.assertEqual(old.onsets(855, 0.75), pilih_titik_injeksi(855, 0.75))
@@ -110,7 +113,7 @@ class RegressionTests(unittest.TestCase):
     def test_final_input_and_output_helpers(self):
         """Periksa cutoff dan keluaran waktu tanpa menjalankan uji akhir."""
         cutoff = "2026-11-11 16:45:00+00:00"
-        with patch.multiple("src.inti_skripsi.data", **BATAS_LAMA):
+        with patch.multiple("src.thesis.data", **BATAS_LAMA):
             validation, test = _baris_uji(self.data, cutoff)
         old_test = [row for row in self.old_parts[2] if row[0] <= cutoff]
         self.assertEqual(validation, self.old_parts[1])
@@ -130,7 +133,7 @@ class RegressionTests(unittest.TestCase):
         )
 
     def test_selected_configuration_reader(self):
-        """Pembaca konfigurasi tetap menerima payload valid yang sama."""
+        """Pembaca menjaga pemeriksaan data, commit, dan jadwal konfigurasi."""
         commit = "a" * 40
         payload = {
             "code_commit": commit,
@@ -141,16 +144,22 @@ class RegressionTests(unittest.TestCase):
             "historical_rows": 2008,
             "validation_rows": 1720,
             "repetitions_per_scenario": 50,
-            "main_horizon_candles": 96,
+            "selection_rule": SELECTION_RULE,
+            "selection_horizons_candles": [24, 48, 96],
+            "tie_break_delay_horizon_candles": 96,
             "feature_index": 2,
             "selected": {
                 "KSWIN": {
                     "parameters": [400, 90, 0.0001],
+                    "f1_by_horizon": {"24": 0.25, "48": 0.5, "96": 0.75},
+                    "selection_score": 0.5,
                     "jadwal_pemeriksaan": "setiap_catatan",
                     "jarak_pemeriksaan": 1,
                 },
                 "PCA-CD": {
                     "parameters": [100, 2, 0.005, "lima_persen"],
+                    "f1_by_horizon": {"24": 0.25, "48": 0.5, "96": 0.75},
+                    "selection_score": 0.5,
                     "jadwal_pemeriksaan": "lima_persen",
                     "jarak_pemeriksaan": 5,
                 },

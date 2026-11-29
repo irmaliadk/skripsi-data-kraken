@@ -9,10 +9,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from src.inti_skripsi.injeksi import injeksi  # noqa: E402
-from src.inti_skripsi.data import DATA, baca_fitur  # noqa: E402
-from src.inti_skripsi.kswin import statistik_ks, deteksi_kswin  # noqa: E402
-from src.inti_skripsi.deteksi_pca_cd import (  # noqa: E402
+from src.thesis.injection import injeksi  # noqa: E402
+from src.thesis.data import DATA, baca_fitur  # noqa: E402
+from src.thesis.kswin import statistik_ks, deteksi_kswin  # noqa: E402
+from src.thesis.pca_cd import (  # noqa: E402
     hitung_cd_area,
     kovarians,
     eigen_simetris,

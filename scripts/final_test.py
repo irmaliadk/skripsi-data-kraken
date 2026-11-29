@@ -4,11 +4,12 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import math
 import statistics
 from pathlib import Path
 
-from scripts.versi_eksperimen import commit_eksperimen
-from src.inti_skripsi.data import (
+from scripts.experiment_version import commit_eksperimen
+from src.thesis.data import (
     DATA,
     HISTORICAL_ROWS,
     ROOT,
@@ -18,14 +19,17 @@ from src.inti_skripsi.data import (
     siapkan_data,
     ke_wib,
 )
-from src.inti_skripsi.evaluasi import (
-    MAIN_HORIZON,
-    SENSITIVITY_HORIZONS,
+from src.thesis.evaluation import (
+    REPORT_HORIZONS,
+    SELECTION_HORIZONS,
+    SELECTION_RULE,
+    SUPPLEMENTARY_HORIZON,
+    TIE_BREAK_DELAY_HORIZON,
     cocokkan_alarm,
     ringkas_skenario,
 )
-from src.inti_skripsi.injeksi import FEATURE_INDEX, audit_injeksi, buat_aliran
-from src.inti_skripsi.protokol import (
+from src.thesis.injection import FEATURE_INDEX, audit_injeksi, buat_aliran
+from src.thesis.protocol import (
     REPETITIONS,
     SCENARIOS,
     TEST_MAX_INJECTION_FRACTION,
@@ -37,6 +41,17 @@ from src.inti_skripsi.protokol import (
 )
 
 
+def _skor_pemilihan_sah(item):
+    """Periksa kelengkapan F1 per tenggat dan reratanya."""
+    scores = item.get("f1_by_horizon")
+    if not isinstance(scores, dict) or set(scores) != set(map(str, SELECTION_HORIZONS)):
+        return False
+    values = (*scores.values(), item.get("selection_score"))
+    return all(type(value) in (int, float) and 0 <= value <= 1 for value in values) and (
+        math.isclose(statistics.mean(scores.values()), item["selection_score"])
+    )
+
+
 def baca_konfigurasi_terpilih(path, data_path=DATA, *, code_commit):
     """Terima hanya pilihan konfigurasi yang berasal dari validasi Bab 4."""
     payload = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -44,14 +59,16 @@ def baca_konfigurasi_terpilih(path, data_path=DATA, *, code_commit):
         raise ValueError("Commit kode uji akhir berbeda dari commit validasi")
     data_hash = hashlib.sha256(Path(data_path).read_bytes()).hexdigest()
     if (
-        payload["source"] != "chronological validation only"
+        payload.get("source") != "chronological validation only"
         or payload.get("dataset_sha256") != data_hash
-        or payload["historical_rows"] != HISTORICAL_ROWS
-        or payload["validation_rows"] != VALIDATION_ROWS
-        or payload["repetitions_per_scenario"] != REPETITIONS
-        or payload["main_horizon_candles"] != MAIN_HORIZON
-        or payload["feature_index"] != FEATURE_INDEX
-        or set(payload["selected"]) != {"KSWIN", "PCA-CD"}
+        or payload.get("historical_rows") != HISTORICAL_ROWS
+        or payload.get("validation_rows") != VALIDATION_ROWS
+        or payload.get("repetitions_per_scenario") != REPETITIONS
+        or payload.get("selection_rule") != SELECTION_RULE
+        or payload.get("selection_horizons_candles") != list(SELECTION_HORIZONS)
+        or payload.get("tie_break_delay_horizon_candles") != TIE_BREAK_DELAY_HORIZON
+        or payload.get("feature_index") != FEATURE_INDEX
+        or set(payload.get("selected", {})) != {"KSWIN", "PCA-CD"}
     ):
         raise ValueError("Konfigurasi validasi tidak cocok dengan rancangan Bab 4")
     configs = {
@@ -61,11 +78,11 @@ def baca_konfigurasi_terpilih(path, data_path=DATA, *, code_commit):
     kandidat = set(daftar_konfigurasi())
     for method, konfigurasi in configs.items():
         item = payload["selected"][method]
-        if konfigurasi not in kandidat or any(
+        if konfigurasi not in kandidat or not _skor_pemilihan_sah(item) or any(
             item.get(kunci) != nilai
             for kunci, nilai in rincian_jadwal(konfigurasi).items()
         ):
-            raise ValueError("Konfigurasi validasi atau jadwal pemeriksaan tidak cocok")
+            raise ValueError("Konfigurasi validasi, skor, atau jadwal pemeriksaan tidak cocok")
     return configs
 
 
@@ -129,7 +146,7 @@ def _catatan_asli(method, daftar_alarm, seconds):
         "seconds": seconds,
         **{
             f"{key}_h{horizon}": ""
-            for horizon in SENSITIVITY_HORIZONS
+            for horizon in REPORT_HORIZONS
             for key in ("tp", "fp", "fp_before_onset", "fp_after_onset", "fn", "delay")
         },
     }
@@ -146,7 +163,7 @@ def _catatan_injeksi(method, trial, scenario, onset, daftar_alarm, seconds, leng
         "alarm_indices": ";".join(map(str, daftar_alarm)),
         "seconds": seconds,
     }
-    for horizon in SENSITIVITY_HORIZONS:
+    for horizon in REPORT_HORIZONS:
         values = cocokkan_alarm(daftar_alarm, onset, length, horizon)
         row.update({f"{key}_h{horizon}": value for key, value in values.items()})
     return row
@@ -167,29 +184,29 @@ def _uji_metode(method, konfigurasi, validation, test, cases):
 
 
 def _ringkasan_metode(method, rows, original_alarms):
-    """Ringkas tiap skenario tanpa menghitung aliran asli sebagai FP."""
+    """Ringkas tiap skenario dan tenggat dengan aliran asli terpisah."""
     summaries = []
     for scenario in SCENARIOS:
         group = [row for row in rows if row["scenario"] == scenario]
-        metrics = ringkas_skenario(group, missing_delay="")
-        summaries.append(
-            {
-                "detector": method,
-                "scenario": scenario,
-                "repetitions": len(group),
-                "tp": metrics["tp"],
-                "fp": metrics["fp"],
-                "fp_before_onset": metrics["fp_before_onset"],
-                "fp_after_onset": metrics["fp_after_onset"],
-                "fn": metrics["fn"],
-                "precision": metrics["precision"],
-                "recall": metrics["recall"],
-                "f1": metrics["f1"],
-                "mean_delay_candles": metrics["mean_delay"],
-                "total_seconds": sum(row["seconds"] for row in group),
-                "original_alarm_count": len(original_alarms),
-            }
-        )
+        shared = {
+            "detector": method,
+            "scenario": scenario,
+            "repetitions": len(group),
+            "total_seconds": sum(row["seconds"] for row in group),
+            "original_alarm_count": len(original_alarms),
+        }
+        for horizon in REPORT_HORIZONS:
+            metrics = ringkas_skenario(group, horizon, missing_delay="")
+            delay = metrics.pop("mean_delay")
+            summaries.append(
+                {
+                    **shared,
+                    "horizon_candles": horizon,
+                    "analysis": "primary" if horizon in SELECTION_HORIZONS else "supplementary",
+                    **metrics,
+                    "mean_delay_candles": delay,
+                }
+            )
     return summaries
 
 
@@ -217,15 +234,21 @@ def _simpan_hasil(
         "test_rows": len(test),
         "onsets": shared_onsets,
         "feature_index": FEATURE_INDEX,
-        "horizon_candles": MAIN_HORIZON,
+        "primary_horizons_candles": list(SELECTION_HORIZONS),
+        "supplementary_horizon_candles": SUPPLEMENTARY_HORIZON,
         "jadwal_detektor": {
             metode: rincian_jadwal(konfigurasi)
             for metode, konfigurasi in selected.items()
         },
-        "macro_f1": {
-            method: statistics.mean(
-                row["f1"] for row in summaries if row["detector"] == method
-            )
+        "macro_f1_by_horizon": {
+            method: {
+                str(horizon): statistics.mean(
+                    row["f1"]
+                    for row in summaries
+                    if row["detector"] == method and row["horizon_candles"] == horizon
+                )
+                for horizon in SELECTION_HORIZONS
+            }
             for method in selected
         },
     }

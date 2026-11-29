@@ -3,11 +3,14 @@
 import statistics
 
 
-MAIN_HORIZON = 96
-SENSITIVITY_HORIZONS = (24, 25, 48, 50, 85, 96, 100, 192, 200)
+SELECTION_HORIZONS = (24, 48, 96)
+TIE_BREAK_DELAY_HORIZON = 96
+SUPPLEMENTARY_HORIZON = 192
+REPORT_HORIZONS = (*SELECTION_HORIZONS, SUPPLEMENTARY_HORIZON)
+SELECTION_RULE = "macro_f1_4_scenarios_x_3_horizons_v1"
 
 
-def cocokkan_alarm(daftar_alarm, onset, length, horizon=MAIN_HORIZON):
+def cocokkan_alarm(daftar_alarm, onset, length, horizon=TIE_BREAK_DELAY_HORIZON):
     """Pasangkan alarm dan pisahkan alarm sebelum serta sesudah injeksi."""
     matches = [
         index
@@ -34,7 +37,7 @@ def hitung_metrik(tp, fp, fn):
     return precision, recall, f1
 
 
-def ringkas_skenario(group, horizon=MAIN_HORIZON, missing_delay=None):
+def ringkas_skenario(group, horizon=TIE_BREAK_DELAY_HORIZON, missing_delay=None):
     """Gabungkan 50 salinan satu skenario dengan aturan yang sama."""
     tp = sum(row[f"tp_h{horizon}"] for row in group)
     fp = sum(row[f"fp_h{horizon}"] for row in group)

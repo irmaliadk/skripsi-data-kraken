@@ -40,7 +40,7 @@ jobs:
       - name: Ambil konfigurasi terpilih dari run validasi
         uses: actions/download-artifact@v4
         with:
-          name: thesis-detector-validation
+          name: thesis-detector-validation-three-deadlines-v1
           run-id: ${{ inputs.validation_run_id }}
           github-token: ${{ github.token }}
           path: reports

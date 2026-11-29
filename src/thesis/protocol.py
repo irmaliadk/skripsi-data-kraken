@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .data import FEATURE_COUNT
 from .kswin import deteksi_kswin
-from .deteksi_pca_cd import JADWAL_PCA_CD, jarak_pemeriksaan, deteksi_pca_cd
+from .pca_cd import JADWAL_PCA_CD, jarak_pemeriksaan, deteksi_pca_cd
 
 
 SCENARIOS = ("mean", "scale", "correlation", "combined")
@@ -18,11 +18,11 @@ MIN_INJECTION_FRACTION = 0.5
 VALIDATION_MAX_INJECTION_FRACTION = 0.75
 TEST_MAX_INJECTION_FRACTION = 0.8
 MIN_POST_INJECTION_ROWS = 200
-KSWIN_WINDOWS = (200, 300, 400, 500)
+KSWIN_WINDOWS = (120, 200, 300, 400, 500)
 KSWIN_SAMPLE_SIZES = (30, 60, 90)
 KSWIN_FAMILY_ALPHA = 0.01
 KSWIN_ALPHAS = (0.0001, 0.001, KSWIN_FAMILY_ALPHA / FEATURE_COUNT)
-PCA_WINDOWS = (100, 150, 200, 250, 300)
+PCA_WINDOWS = (40, 100, 150, 200, 250, 300)
 PCA_THRESHOLDS = (0.5, 1, 2, 5, 10)
 PCA_DELTA = 0.005
 

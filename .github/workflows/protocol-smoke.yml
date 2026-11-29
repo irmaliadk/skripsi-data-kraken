@@ -3,10 +3,10 @@ name: Periksa kode rancangan Bab 4
 on:
   push:
     paths:
-      - src/inti_skripsi/**
+      - src/thesis/**
       - scripts/tune_detectors.py
       - scripts/final_test.py
-      - scripts/bekukan_data.py
+      - scripts/freeze_data.py
       - tests/**
       - data/raw/btc_15m_study_20261125.csv
       - .github/workflows/protocol-smoke.yml
@@ -25,7 +25,7 @@ jobs:
           python-version: '3.12'
       - name: Periksa sintaks dan jalankan tes
         run: |
-          python -m compileall -q src/inti_skripsi scripts
+          python -m compileall -q src/thesis scripts
           python -m unittest discover -s tests -v
       - name: Jalankan contoh validasi
         if: ${{ hashFiles('data/raw/btc_15m_study_20261125.csv') != '' }}

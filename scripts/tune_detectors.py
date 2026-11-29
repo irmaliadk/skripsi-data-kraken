@@ -8,16 +8,17 @@ import statistics
 from collections import defaultdict
 from pathlib import Path
 
-from scripts.versi_eksperimen import commit_eksperimen
-from src.inti_skripsi.data import DATA, ROOT, siapkan_data
-from src.inti_skripsi.evaluasi import (
-    MAIN_HORIZON,
-    SENSITIVITY_HORIZONS,
+from scripts.experiment_version import commit_eksperimen
+from src.thesis.data import DATA, ROOT, siapkan_data
+from src.thesis.evaluation import (
+    SELECTION_HORIZONS,
+    SELECTION_RULE,
+    TIE_BREAK_DELAY_HORIZON,
     cocokkan_alarm,
     ringkas_skenario,
 )
-from src.inti_skripsi.injeksi import FEATURE_INDEX, audit_injeksi, buat_aliran
-from src.inti_skripsi.protokol import (
+from src.thesis.injection import FEATURE_INDEX, audit_injeksi, buat_aliran
+from src.thesis.protocol import (
     REPETITIONS,
     SCENARIOS,
     VALIDATION_MAX_INJECTION_FRACTION,
@@ -31,12 +32,12 @@ from src.inti_skripsi.protokol import (
 
 
 def kunci_pemilihan(item):
-    """Urutkan kandidat menurut F1 dan tiga kriteria tambahan Bab 4."""
-    delay = item["mean_delay"] if item["mean_delay"] is not None else math.inf
+    """Urutkan kandidat menurut skor pemilihan dan kriteria seri Bab 4."""
+    delay = item["tie_break_mean_delay"]
     return (
-        -item["macro_f1"],
+        -item["selection_score"],
         item["control_alarms"],
-        delay,
+        delay if delay is not None else math.inf,
         item["total_seconds"],
         item["config"],
     )
@@ -70,7 +71,7 @@ def _jalankan_kandidat(konfigurasi, historical, validation, cases):
             "alarm_indices": ";".join(map(str, daftar_alarm)),
             "seconds": seconds,
         }
-        for horizon in SENSITIVITY_HORIZONS:
+        for horizon in SELECTION_HORIZONS:
             values = cocokkan_alarm(daftar_alarm, onset, len(aliran), horizon)
             row.update({f"{key}_h{horizon}": value for key, value in values.items()})
         rows.append(row)
@@ -79,49 +80,56 @@ def _jalankan_kandidat(konfigurasi, historical, validation, cases):
 
 
 def _ringkasan_skenario(konfigurasi, control_alarms, control_seconds, by_scenario):
-    """Ringkas empat jenis injeksi dan kumpulkan keterlambatannya."""
+    """Ringkas setiap skenario pada tiga tenggat dan kumpulkan jeda untuk seri."""
     name = nama_konfigurasi(konfigurasi)
-    summaries, scenario_f1, delays = [], [], []
+    summaries, delays = [], []
+    delay_key = f"delay_h{TIE_BREAK_DELAY_HORIZON}"
     for scenario in SCENARIOS:
         group = by_scenario[scenario]
-        metrics = ringkas_skenario(group)
-        scenario_f1.append(metrics["f1"])
-        delays.extend(
-            row[f"delay_h{MAIN_HORIZON}"]
-            for row in group
-            if row[f"delay_h{MAIN_HORIZON}"] is not None
+        delays.extend(row[delay_key] for row in group if row[delay_key] is not None)
+        shared = {
+            "config": name,
+            "detector": konfigurasi[0],
+            **rincian_jadwal(konfigurasi),
+            "scenario": scenario,
+            "repetitions": len(group),
+            "control_alarms": len(control_alarms),
+            "control_alarm_indices": ";".join(map(str, control_alarms)),
+            "control_seconds": control_seconds,
+            "total_seconds": sum(row["seconds"] for row in group),
+        }
+        summaries.extend(
+            {**shared, "horizon_candles": horizon, **ringkas_skenario(group, horizon)}
+            for horizon in SELECTION_HORIZONS
         )
-        summaries.append(
-            {
-                "config": name,
-                "detector": konfigurasi[0],
-                **rincian_jadwal(konfigurasi),
-                "scenario": scenario,
-                "repetitions": len(group),
-                **metrics,
-                "control_alarms": len(control_alarms),
-                "control_alarm_indices": ";".join(map(str, control_alarms)),
-                "control_seconds": control_seconds,
-                "total_seconds": sum(row["seconds"] for row in group),
-            }
-        )
-    return summaries, scenario_f1, delays
+    return summaries, delays
 
 
 def _ringkas_kandidat(konfigurasi, control_alarms, control_seconds, rows, by_scenario):
     """Bentuk ringkasan skenario dan kriteria pemilihan satu kandidat."""
     total_seconds = control_seconds + sum(row["seconds"] for row in rows)
-    summaries, scenario_f1, delays = _ringkasan_skenario(
+    summaries, delays = _ringkasan_skenario(
         konfigurasi, control_alarms, control_seconds, by_scenario
     )
+    selection_score = statistics.mean(row["f1"] for row in summaries)
+    f1_by_horizon = {
+        str(horizon): statistics.mean(
+            row["f1"] for row in summaries if row["horizon_candles"] == horizon
+        )
+        for horizon in SELECTION_HORIZONS
+    }
+    for row in summaries:
+        row["mean_f1_at_horizon"] = f1_by_horizon[str(row["horizon_candles"])]
+        row["selection_score"] = selection_score
     candidate = {
         "config": nama_konfigurasi(konfigurasi),
         "method": konfigurasi[0],
         "parameters": list(konfigurasi[1:]),
         **rincian_jadwal(konfigurasi),
-        "macro_f1": statistics.mean(scenario_f1),
+        "f1_by_horizon": f1_by_horizon,
+        "selection_score": selection_score,
         "control_alarms": len(control_alarms),
-        "mean_delay": statistics.mean(delays) if delays else None,
+        "tie_break_mean_delay": statistics.mean(delays) if delays else None,
         "total_seconds": total_seconds,
     }
     return summaries, candidate
@@ -156,7 +164,9 @@ def _tulis_hasil(
         "validation_rows": len(validation),
         "onsets": chosen_onsets,
         "feature_index": FEATURE_INDEX,
-        "main_horizon_candles": MAIN_HORIZON,
+        "selection_rule": SELECTION_RULE,
+        "selection_horizons_candles": list(SELECTION_HORIZONS),
+        "tie_break_delay_horizon_candles": TIE_BREAK_DELAY_HORIZON,
         "repetitions_per_scenario": REPETITIONS,
         "selected": selected,
     }
@@ -207,7 +217,7 @@ def _nilai_kandidat(candidates, historical, validation, cases):
         ) < kunci_pemilihan(selected[konfigurasi[0]]):
             selected[konfigurasi[0]] = candidate
         print(
-            f"{nama_konfigurasi(konfigurasi)}: mean F1={candidate['macro_f1']:.4f}",
+            f"{nama_konfigurasi(konfigurasi)}: skor={candidate['selection_score']:.4f}",
             flush=True,
         )
     return rows, summaries, selected

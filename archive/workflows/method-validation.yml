@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - ".github/workflows/validasi-metode.yml"
+      - ".github/workflows/method-validation.yml"
       - "scripts/validation_detectors.py"
       - "scripts/pilot_models.py"
       - "scripts/validation_pipeline.py"

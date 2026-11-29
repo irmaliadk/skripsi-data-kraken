@@ -2,7 +2,7 @@
 
 import subprocess
 
-from src.inti_skripsi.data import ROOT
+from src.thesis.data import ROOT
 
 
 def commit_eksperimen():

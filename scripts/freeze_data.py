@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from src.inti_skripsi.data import (
+from src.thesis.data import (
     DATA,
     DATA_START_UTC,
     RAW_ROWS,

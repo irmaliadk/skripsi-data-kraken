@@ -11,25 +11,26 @@ sebagai acuan harga, pembagiannya adalah 2.008 baris historis, 1.720 validasi,
 dan 2.008 uji dari 5.736 baris fitur.
 
 Setelah pengumpulan mencakup candle terakhir, jalankan
-`python -m scripts.bekukan_data` dari akar repo. Perintah ini membaca
+`python -m scripts.freeze_data` dari akar repo. Perintah ini membaca
 `data/collection/btc_15m.csv`, memeriksa periode dan pembagian, lalu menulis
 salinan penelitian dan menampilkan SHA-256. CSV pengumpulan dapat terus
 bertambah. Salinan 11 November dipertahankan sebagai data acuan tes regresi.
 
 ## Kode untuk rancangan Bab 4
 
-- `src/inti_skripsi/data.py`: baca CSV, bentuk fitur, periksa interval,
+- `src/thesis/data.py`: baca CSV, bentuk fitur, periksa interval,
   bagi data berdasarkan waktu, dan bakukan fitur memakai data historis.
-- `src/inti_skripsi/kswin.py`: statistik Kolmogorov–Smirnov dan KSWIN.
-- `src/inti_skripsi/deteksi_pca_cd.py`: PCA, CD-Area, dan Page–Hinkley.
-- `src/inti_skripsi/injeksi.py`: empat jenis injeksi dan audit perubahan.
-- `src/inti_skripsi/evaluasi.py`: pasangan alarm dan ringkasan metrik.
-- `src/inti_skripsi/protokol.py`: kandidat, titik injeksi, jendela awal,
+- `src/thesis/kswin.py`: statistik Kolmogorov–Smirnov dan KSWIN.
+- `src/thesis/pca_cd.py`: PCA, CD-Area, dan Page–Hinkley.
+- `src/thesis/injection.py`: empat jenis injeksi dan audit perubahan.
+- `src/thesis/evaluation.py`: pasangan alarm dan ringkasan metrik.
+- `src/thesis/protocol.py`: kandidat, titik injeksi, jendela awal,
   pemanggilan detektor, dan penulisan keluaran.
 - `scripts/tune_detectors.py`: validasi dengan 50 titik injeksi per jenis.
-  Menguji 50 kandidat PCA-CD (5 ukuran jendela × 5 faktor ambang × 2 jadwal).
-  Pemilihan satu konfigurasi per metode memakai rerata F1 empat jenis sebagai
-  kriteria pertama. Keluaran berada di `reports/thesis_*.csv` dan
+  Kisi memuat 42 kandidat KSWIN, termasuk jendela 120 catatan dengan ukuran
+  sampel 30 atau 60, dan 60 kandidat PCA-CD (6 ukuran jendela × 5 faktor ambang ×
+  2 jadwal), termasuk jendela 40 catatan. Langkah jadwal 5% untuk jendela
+  40 adalah 2 catatan. Keluaran berada di `reports/thesis_*.csv` dan
   `reports/thesis_selected_config.json`.
 - `scripts/final_test.py`: memakai konfigurasi hasil validasi dan batas akhir
   data uji yang ditetapkan secara eksplisit. Perintah ini memerlukan
@@ -43,11 +44,28 @@ historis saat validasi dan catatan terakhir bagian validasi asli saat uji akhir.
 Kolom `fp_before_onset` dan `fp_after_onset` memerinci FP pada salinan
 berinjeksi; jumlah keduanya sama dengan `fp` yang dipakai dalam metrik utama.
 Alarm pada aliran asli tetap dicatat tanpa TP, FP, atau FN. Dalam ringkasan
-validasi, `total_seconds` memuat jumlah durasi semua salinan pada skenario itu, sedangkan `control_seconds` menyimpan waktu aliran asli. Waktu seluruh
-aliran kandidat tetap dipakai sebagai kriteria tambahan pemilihan konfigurasi.
+validasi, `total_seconds` memuat jumlah durasi semua salinan pada skenario itu,
+sedangkan `control_seconds` menyimpan waktu aliran asli. Setiap salinan
+diperiksa sekali untuk satu kandidat. Daftar alarm yang sama digunakan untuk
+tenggat 24, 48, dan 96 catatan (6, 12, dan 24 jam).
+
+Untuk tiap pasangan skenario dan tenggat, TP, FP, dan FN dari 50 salinan
+dijumlahkan sebelum F1 dihitung. Satu konfigurasi per metode dipilih berdasarkan
+rerata 12 F1 dari empat skenario dan tiga tenggat dengan bobot sama. Jika
+skornya sama, urutannya adalah jumlah alarm pada aliran asli, rerata
+keterlambatan alarm yang berpasangan pada tenggat 96 catatan, total waktu
+seluruh aliran kandidat, lalu nama konfigurasi. Ringkasan validasi memuat
+`f1` per skenario dan tenggat, `mean_f1_at_horizon` untuk rerata empat skenario
+pada tiap tenggat, dan `selection_score`. Durasi satu skenario tercantum pada
+setiap tenggat dan merujuk pada eksekusi yang sama.
+
+Ringkasan uji akhir melaporkan ketiga tenggat dengan kolom `analysis`
+bernilai `primary`. Tenggat 192 catatan (48 jam) dicatat sebagai
+`supplementary` untuk melihat alarm yang baru muncul setelah satu hari.
+Tenggat tambahan ini berada di luar skor pemilihan.
 
 Susunan repositori: `data/collection/` berisi CSV hasil pengumpulan berjalan;
-`data/raw/` berisi masukan penelitian yang dibekukan; `src/inti_skripsi/`
+`data/raw/` berisi masukan penelitian yang dibekukan; `src/thesis/`
 berisi fungsi penelitian; `scripts/` berisi perintah; `tests/` berisi pemeriksaan;
 `reports/` berisi catatan dan keluaran. Jalankan perintah dari akar repositori.
 
@@ -83,12 +101,14 @@ apabila CSV penelitian sudah tersedia. Contoh hitung Bab 4 dan kesetaraan alarm
 dengan kode lama dapat diperiksa dengan `python -m unittest discover -s tests`.
 
 Validasi lengkap dapat dijalankan melalui alur kerja `tuning-sweep.yml` secara
-manual. Pilihan konfigurasi disimpan dalam artefak `thesis-detector-validation`
-beserta SHA-256 CSV penelitian dan SHA commit kode. Setelah hasil validasi diperiksa, nomor eksekusi
+manual. Pilihan konfigurasi disimpan dalam artefak
+`thesis-detector-validation-three-deadlines-v1` beserta SHA-256 CSV penelitian,
+SHA commit kode, daftar tenggat, dan versi aturan pemilihan. Setelah hasil validasi diperiksa, nomor eksekusi
 validasi dimasukkan sebagai `validation_run_id` pada alur kerja
 `final-detector-comparison.yml`. Alur kerja uji akhir membuka commit dari
 eksekusi validasi dan mengambil konfigurasi terpilih dari artefaknya. Program
-memeriksa SHA commit dan hash data sebelum memakai konfigurasi tersebut.
+memeriksa SHA commit, hash data, aturan pemilihan, dan tiga nilai rerata F1
+sebelum memakai konfigurasi tersebut.
 Batas akhir uji
 ditetapkan pada 25 November 2026 pukul 16.45 UTC. Uji akhir hanya dimulai
 secara manual.
