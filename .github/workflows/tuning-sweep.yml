@@ -17,11 +17,11 @@ jobs:
         with:
           python-version: '3.12'
       - name: Jalankan 50 titik validasi per jenis perubahan
-        run: python scripts/tune_detectors.py
+        run: python -m scripts.tune_detectors
       - name: Simpan hasil validasi
         uses: actions/upload-artifact@v4
         with:
-          name: thesis-detector-validation
+          name: thesis-detector-validation-three-deadlines-v1
           path: |
             reports/thesis_validation_runs.csv
             reports/thesis_validation_summary.csv
